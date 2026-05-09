@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Live Stream & Chat</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
+    <style>
+        :root {
+            --bg-color: #0f1115;
+            --panel-bg: rgba(255, 255, 255, 0.05);
+            --border-color: rgba(255, 255, 255, 0.1);
+            --primary: #f91880;
+            --text: #e7e9ea;
+        }
+        body { 
+            font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; 
+            background-color: var(--bg-color); 
+            color: var(--text); 
+            margin: 0; 
+            height: 100vh;
+            height: 100dvh;
+            display: flex;
+            flex-direction: column;
+        }
+        header {
+            padding: 15px 20px;
+            background: rgba(0,0,0,0.5);
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            gap: 15px;
+        }
+        header h1 { margin: 0; font-size: 20px; font-weight: 800; letter-spacing: -0.5px; }
+        .status-badge { 
+            padding: 4px 10px; 
+            border-radius: 4px; 
+            font-size: 13px; 
+            font-weight: bold; 
+        }
+        .live { background-color: #f91880; color: white; animation: pulse 2s infinite; }
+        .offline { background-color: #555; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.6; } 100% { opacity: 1; } }
+        
+        .main-layout {
+            display: flex;
+            flex: 1;
+            overflow: hidden;
+        }
+        .video-section {
+            flex: 1;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 20px;
+            background: #050505;
+        }
+        .video-container { 
+            width: 100%; 
+            max-width: 1200px; 
+            aspect-ratio: 16/9;
+            background: #000; 
+            border-radius: 12px; 
+            overflow: hidden; 
+            box-shadow: 0 10px 40px rgba(0,0,0,0.8);
+            position: relative;
+        }
+        video { width: 100%; height: 100%; display: block; object-fit: contain; }
+        
+        .chat-section {
+            width: 350px;
+            background: var(--panel-bg);
+            border-left: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            backdrop-filter: blur(10px);
+        }
+        .chat-header {
+            padding: 15px;
+            border-bottom: 1px solid var(--border-color);
+            font-weight: bold;
+            font-size: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        .chat-header .dot {
+            width: 8px; height: 8px; border-radius: 50%;
+            background-color: #4CAF50;
+        }
+        .chat-header .dot.disconnected { background-color: #f44336; }
+        .chat-messages {
+            flex: 1;
+            padding: 15px;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 12px;
+        }
+        .chat-message {
+            font-size: 14px;
+            line-height: 1.5;
+            word-wrap: break-word;
+        }
+        .chat-message .user {
+            font-weight: bold;
+            color: #1d9bf0;
+            margin-right: 6px;
+        }
+        .chat-message.system .user { color: #888; }
+        .chat-message.system .text { color: #888; font-style: italic; }
+        .chat-input-container {
+            padding: 15px;
+            border-top: 1px solid var(--border-color);
+            display: flex;
+            gap: 10px;
+        }
+        .chat-input-container input {
+            flex: 1;
+            background: rgba(0,0,0,0.3);
+            border: 1px solid var(--border-color);
+            color: white;
+            padding: 12px 15px;
+            border-radius: 20px;
+            outline: none;
+            transition: border 0.2s;
+            font-family: inherit;
+        }
+        .chat-input-container input:focus {
+            border-color: var(--primary);
+        }
+        .chat-input-container button {
+            background: var(--primary);
+            color: white;
+            border: none;
+            padding: 0 20px;
+            border-radius: 20px;
+            cursor: pointer;
+            font-weight: bold;
+            transition: opacity 0.2s;
+        }
+        .chat-input-container button:hover {
+            opacity: 0.8;
+        }
+        .chat-input-container button:disabled {
+            background: #555;
+            cursor: not-allowed;
+        }
+
+        /* Mobile Responsive */
+        @media (max-width: 768px) {
+            .main-layout {
+                flex-direction: column;
+            }
+            .video-section {
+                flex: none;
+                padding: 0;
+                background: #000;
+            }
+            .video-container {
+                border-radius: 0;
+            }
+            .chat-section {
+                width: 100%;
+                flex: 1;
+                border-left: none;
+                border-top: 1px solid var(--border-color);
+            }
+            header {
+                padding: 10px 15px;
+            }
+            header h1 {
+                font-size: 18px;
+            }
+            .chat-input-container {
+                padding: 10px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div id="app">
+        <header>
+            <h1>🔥 MegaLive</h1>
+            <div class="status-badge" :class="isLive ? 'live' : 'offline'">
+                {{ isLive ? 'LIVE (' + streamPath + ')' : 'OFFLINE' }}
+            </div>
+        </header>
+        
+        <div class="main-layout">
+            <div class="video-section">
+                <div class="video-container">
+                    <!-- Unmute is needed for web browser since policy prevents autoplay with sound initially, but we keep it simple -->
+                    <video ref="videoElement" controls autoplay></video>
+                </div>
+            </div>
+            
+            <div class="chat-section">
+                <div class="chat-header">
+                    <span>Live Chat</span>
+                    <div class="dot" :class="{ disconnected: !wsConnected }" :title="wsConnected ? 'Connected' : 'Disconnected'"></div>
+                </div>
+                <div class="chat-messages" ref="messagesContainer">
+                    <div v-for="(msg, index) in messages" :key="index" class="chat-message" :class="{ system: msg.username === 'System' }">
+                        <span class="user">{{ msg.username }}</span>
+                        <span class="text">{{ msg.text }}</span>
+                    </div>
+                </div>
+                <div class="chat-input-container">
+                    <input 
+                        v-model="newMessage" 
+                        @keyup.enter="sendMessage" 
+                        placeholder="Send a message..."
+                        :disabled="!wsConnected"
+                    />
+                    <button @click="sendMessage" :disabled="!wsConnected">Send</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, onMounted, onUnmounted, nextTick } = Vue;
+
+        createApp({
+            setup() {
+                const videoElement = ref(null);
+                const isLive = ref(false);
+                const streamPath = ref('');
+                let hls = null;
+                let statusInterval = null;
+
+                // Chat states
+                const ws = ref(null);
+                const wsConnected = ref(false);
+                const messages = ref([]);
+                const newMessage = ref('');
+                const messagesContainer = ref(null);
+                const username = ref('User' + Math.floor(Math.random() * 1000));
+
+                const checkStatus = async () => {
+                    try {
+                        const res = await fetch('/api/status');
+                        const data = await res.json();
+                        
+                        if (data.is_live !== isLive.value || data.path !== streamPath.value) {
+                            isLive.value = data.is_live;
+                            streamPath.value = data.path;
+                            if (isLive.value) {
+                                playStream(streamPath.value);
+                            } else {
+                                stopStream();
+                            }
+                        }
+                    } catch (e) {
+                        console.error('Failed to fetch status', e);
+                    }
+                };
+
+                const playStream = (path) => {
+                    const hlsUrl = `http://${window.location.hostname}:8888/${path}/index.m3u8`;
+                    
+                    if (Hls.isSupported()) {
+                        if (hls) hls.destroy();
+                        hls = new Hls();
+                        hls.loadSource(hlsUrl);
+                        hls.attachMedia(videoElement.value);
+                        hls.on(Hls.Events.MANIFEST_PARSED, function() {
+                            videoElement.value.play();
+                        });
+                    } else if (videoElement.value.canPlayType('application/vnd.apple.mpegurl')) {
+                        videoElement.value.src = hlsUrl;
+                        videoElement.value.addEventListener('loadedmetadata', function() {
+                            videoElement.value.play();
+                        });
+                    }
+                };
+
+                const stopStream = () => {
+                    if (hls) {
+                        hls.destroy();
+                        hls = null;
+                    }
+                    if (videoElement.value) {
+                        videoElement.value.pause();
+                        videoElement.value.src = "";
+                    }
+                };
+
+                const connectWebSocket = () => {
+                    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                    const wsUrl = `${protocol}//${window.location.host}/ws/chat`;
+                    
+                    ws.value = new WebSocket(wsUrl);
+                    
+                    ws.value.onopen = () => {
+                        wsConnected.value = true;
+                        messages.value.push({ username: 'System', text: 'Connected to chat!' });
+                    };
+                    
+                    ws.value.onmessage = (event) => {
+                        try {
+                            const data = JSON.parse(event.data);
+                            messages.value.push(data);
+                            scrollToBottom();
+                        } catch (e) {}
+                    };
+                    
+                    ws.value.onclose = () => {
+                        wsConnected.value = false;
+                        setTimeout(connectWebSocket, 3000); // Reconnect
+                    };
+                };
+
+                const sendMessage = () => {
+                    if (!newMessage.value.trim() || !wsConnected.value) return;
+                    
+                    const payload = {
+                        username: username.value,
+                        text: newMessage.value.trim()
+                    };
+                    
+                    ws.value.send(JSON.stringify(payload));
+                    newMessage.value = '';
+                };
+
+                const scrollToBottom = () => {
+                    nextTick(() => {
+                        if (messagesContainer.value) {
+                            messagesContainer.value.scrollTop = messagesContainer.value.scrollHeight;
+                        }
+                    });
+                };
+
+                onMounted(() => {
+                    checkStatus();
+                    statusInterval = setInterval(checkStatus, 2000);
+                    connectWebSocket();
+                });
+
+                onUnmounted(() => {
+                    clearInterval(statusInterval);
+                    stopStream();
+                    if (ws.value) ws.value.close();
+                });
+
+                return {
+                    videoElement,
+                    isLive,
+                    streamPath,
+                    messages,
+                    newMessage,
+                    sendMessage,
+                    messagesContainer,
+                    wsConnected
+                };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>

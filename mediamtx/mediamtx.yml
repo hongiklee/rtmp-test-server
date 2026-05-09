@@ -1,0 +1,23 @@
+paths:
+  all_others:
+    # Webhook to FastAPI when stream starts/stops (port changed to 8080)
+    runOnReady: 'curl -X POST http://localhost:8080/webhook/ready -d "{\"path\":\"$RTSP_PATH\"}" -H "Content-Type: application/json"'
+    runOnReadyRestart: yes
+    runOnNotReady: 'curl -X POST http://localhost:8080/webhook/notready -d "{\"path\":\"$RTSP_PATH\"}" -H "Content-Type: application/json"'
+
+# RTMP 설정
+rtmp: yes
+rtmpAddress: :1935
+
+# HLS 설정
+hls: yes
+hlsAddress: :8888
+hlsAlwaysRemux: no
+hlsVariant: lowLatency
+
+# WebRTC 설정 (선택사항)
+webrtc: yes
+webrtcAddress: :8889
+
+# 기타 불필요한 프로토콜 비활성화 (선택)
+rtsp: no
